@@ -1,0 +1,426 @@
+!pip install -q transformers accelerate gradio
+
+%%writefile SmolLM_model.py
+"""
+SmolLM AI Study Assistant
+AI 100 Final Team Project, Team 6 (Student Mind Support)
+
+Model: HuggingFaceTB/SmolLM2-1.7B-Instruct (Hugging Face)
+
+This file contains:
+  1. Model loading and initialization
+  2. Tokenizer configuration (through the chat template)
+  3. A response generation function
+  4. Four study functions: summarize, explain a concept, generate a quiz, create flashcards
+  5. A Gradio interface
+
+How to run in Google Colab (GPU recommended):
+  !pip install -q transformers accelerate gradio
+  import SmolLM_model as qm
+  qm.build_interface().launch(share=True)
+Or from a terminal:
+  python SmolLM_model.py
+"""
+
+import time
+
+MODEL_NAME = "HuggingFaceTB/SmolLM2-1.7B-Instruct"
+
+# Settings that must stay the same for Qwen, Gemma, and SmolLM so the comparison is fair.
+MAX_NEW_TOKENS = 600     # maximum length of a generated answer
+MIN_NOTES_WORDS = 20     # notes shorter than this are rejected
+MAX_NOTES_WORDS = 1500   # notes longer than this are rejected
+
+# The four task names shown in the Gradio dropdown
+TASK_SUMMARY = "Summarize Notes"
+TASK_EXPLAIN = "Explain a Concept"
+TASK_QUIZ = "Generate Quiz"
+TASK_FLASHCARDS = "Create Flashcards"
+TASKS = [TASK_SUMMARY, TASK_EXPLAIN, TASK_QUIZ, TASK_FLASHCARDS]
+
+# ---------------------------------------------------------------------------
+# The four final prompts. Each one is a single user message with no system
+# message of our own, so the exact same text can be used with Qwen and Gemma.
+# {notes} is replaced with the lecture notes, {concept} with the chosen concept.
+# ---------------------------------------------------------------------------
+PROMPT_TEMPLATES = {
+    TASK_SUMMARY: (
+        "Summarize the following lecture notes. Identify the main ideas and the important points. "
+        "Present the summary in simple, clear language that a college student can understand. "
+        "Use only information from the notes. Write your answer in exactly this format:\n"
+        "Main ideas: (3 to 5 bullet points)\n"
+        "Important concepts: (key terms, each with a short meaning)\n"
+        "Short summary: (3 to 4 sentences)\n\n"
+        "Lecture notes:\n{notes}"
+    ),
+    TASK_EXPLAIN: (
+        "Using only the lecture notes below, explain the concept \"{concept}\" in simple, "
+        "beginner-friendly language. Include a practical example to help a student understand it. "
+        "Write your answer in exactly this format:\n"
+        "Definition: (one or two sentences)\n"
+        "Explanation: (a short paragraph)\n"
+        "Example: (one practical example)\n"
+        "If the notes do not mention this concept, say so instead of guessing.\n\n"
+        "Lecture notes:\n{notes}"
+    ),
+    TASK_QUIZ: (
+        "Generate five multiple-choice questions based only on the following lecture notes. "
+        "Each question must have four answer choices labeled A, B, C, and D, and exactly one "
+        "correct answer. Write your answer in exactly this format:\n"
+        "Question 1: (the question)\n"
+        "A) (choice)\n"
+        "B) (choice)\n"
+        "C) (choice)\n"
+        "D) (choice)\n"
+        "Correct answer: (the letter)\n"
+        "Repeat this format for Questions 2 to 5.\n\n"
+        "Lecture notes:\n{notes}"
+    ),
+    TASK_FLASHCARDS: (
+        "Create five study flashcards from the following lecture notes. Each flashcard must have "
+        "a question on the front and a short, accurate answer on the back. "
+        "Use only information from the notes. Write your answer in exactly this format:\n"
+        "Card 1\n"
+        "Front: (the question)\n"
+        "Back: (the answer)\n"
+        "Repeat this format for Cards 2 to 5.\n\n"
+        "Lecture notes:\n{notes}"
+    ),
+}
+
+# The plain first versions of the prompts (taken from the assignment examples).
+# They are kept here only to show the prompt refinement in the report.
+INITIAL_PROMPT_TEMPLATES = {
+    TASK_SUMMARY: (
+        "Summarize the following lecture notes. Identify the main ideas and important points. "
+        "Present the summary in simple, clear language that a college student can understand.\n\n{notes}"
+    ),
+    TASK_EXPLAIN: (
+        "Using the provided lecture notes, explain the following concept in simple, beginner-friendly "
+        "language. Include a practical example to help a student understand it.\n\n"
+        "Concept: {concept}\n\n{notes}"
+    ),
+    TASK_QUIZ: (
+        "Generate five multiple-choice questions based on the following lecture notes. "
+        "Provide four answer choices for each question and identify the correct answer.\n\n{notes}"
+    ),
+    TASK_FLASHCARDS: (
+        "Create five study flashcards from the following lecture notes. Each flashcard should contain "
+        "one question on the front and a concise answer on the back.\n\n{notes}"
+    ),
+}
+
+# ---------------------------------------------------------------------------
+# 1. Model loading and initialization
+# ---------------------------------------------------------------------------
+_tokenizer = None
+_model = None
+
+
+def load_model():
+    """Load the SmolLM tokenizer and model once and keep them in memory."""
+    global _tokenizer, _model
+    if _model is not None:
+        return _tokenizer, _model
+
+    import torch
+    from transformers import AutoTokenizer, AutoModelForCausalLM
+
+    use_gpu = torch.cuda.is_available()
+    start = time.time()
+
+    # 2. Tokenizer configuration: the tokenizer also holds the SmolLM chat template.
+    _tokenizer = AutoTokenizer.from_pretrained(MODEL_NAME)
+
+    # Use half precision on a GPU to save memory: bfloat16 if the GPU supports it, otherwise float16.
+    # On a CPU we keep the default (float32).
+    if use_gpu:
+        dtype = torch.bfloat16 if torch.cuda.get_device_capability()[0] >= 8 else torch.float16
+        _model = AutoModelForCausalLM.from_pretrained(MODEL_NAME, torch_dtype=dtype)
+        _model = _model.to("cuda")
+    else:
+        _model = AutoModelForCausalLM.from_pretrained(MODEL_NAME)
+    _model.eval()
+
+    device = "GPU" if use_gpu else "CPU (slow)"
+    parameters = sum(p.numel() for p in _model.parameters()) / 1e9
+    print(f"Loaded {MODEL_NAME} on {device} in {time.time() - start:.1f} seconds "
+          f"({parameters:.2f} billion parameters).")
+    return _tokenizer, _model
+
+
+# ---------------------------------------------------------------------------
+# 3. Response generation
+# ---------------------------------------------------------------------------
+def generate_response(prompt, max_new_tokens=MAX_NEW_TOKENS):
+    """Send one prompt to SmolLM and return the generated text."""
+    import torch
+
+    tokenizer, model = load_model()
+
+    # The prompt is sent as one user message. The chat template adds the special tokens.
+    messages = [{"role": "user", "content": prompt}]
+    chat_text = tokenizer.apply_chat_template(messages, tokenize=False, add_generation_prompt=True)
+    inputs = tokenizer([chat_text], return_tensors="pt").to(model.device)
+
+    with torch.no_grad():
+        output_ids = model.generate(
+            **inputs,
+            max_new_tokens=max_new_tokens,
+            do_sample=False,   # greedy decoding: the same input gives the same output
+        )
+
+    # Keep only the newly generated tokens (drop the prompt)
+    new_tokens = output_ids[0][inputs["input_ids"].shape[1]:]
+    return tokenizer.decode(new_tokens, skip_special_tokens=True).strip()
+
+
+# ---------------------------------------------------------------------------
+# Input checks and prompt building (no model needed, so they are easy to test)
+# ---------------------------------------------------------------------------
+def validate_inputs(task, notes, concept=""):
+    """Return an error message for bad input, or None when the input is fine."""
+    if task not in TASKS:
+        return "Please select one of the four study tasks."
+    if notes is None or not notes.strip():
+        return "Please paste your lecture notes first."
+    word_count = len(notes.split())
+    if word_count < MIN_NOTES_WORDS:
+        return (f"Your notes are very short ({word_count} words). "
+                f"Please paste at least {MIN_NOTES_WORDS} words so there is enough to work with.")
+    if word_count > MAX_NOTES_WORDS:
+        return (f"Your notes are too long ({word_count} words). "
+                f"Please shorten them to {MAX_NOTES_WORDS} words or fewer.")
+    if task == TASK_EXPLAIN and (concept is None or not concept.strip()):
+        return "Please type the concept you want explained."
+    return None
+
+
+def build_prompt(task, notes, concept="", templates=None):
+    """Fill the prompt template of a task with the notes and the concept."""
+    templates = templates or PROMPT_TEMPLATES
+    return templates[task].format(notes=notes.strip(), concept=(concept or "").strip())
+
+
+# ---------------------------------------------------------------------------
+# 4. The four study functions
+# ---------------------------------------------------------------------------
+def summarize_notes(notes):
+    return generate_response(build_prompt(TASK_SUMMARY, notes))
+
+
+def explain_concept(notes, concept):
+    return generate_response(build_prompt(TASK_EXPLAIN, notes, concept))
+
+
+def generate_quiz(notes):
+    return generate_response(build_prompt(TASK_QUIZ, notes))
+
+
+def create_flashcards(notes):
+    return generate_response(build_prompt(TASK_FLASHCARDS, notes))
+
+
+def run_task(task, notes, concept=""):
+    """Run one task. Returns (answer text, status message). Never raises an error to the user."""
+    error = validate_inputs(task, notes, concept)
+    if error:
+        return error, "Input problem"
+    try:
+        start = time.time()
+        if task == TASK_SUMMARY:
+            answer = summarize_notes(notes)
+        elif task == TASK_EXPLAIN:
+            answer = explain_concept(notes, concept)
+        elif task == TASK_QUIZ:
+            answer = generate_quiz(notes)
+        else:
+            answer = create_flashcards(notes)
+        if not answer:
+            return "The model returned an empty answer. Please try again.", "Empty answer"
+        return answer, f"Done in {time.time() - start:.1f} seconds"
+    except Exception as error:  # for example: out of memory, or the model failed to download
+        return f"Something went wrong: {error}", "Error"
+
+
+# ---------------------------------------------------------------------------
+# 5. Gradio interface
+# ---------------------------------------------------------------------------
+def build_interface():
+    import gradio as gr
+
+    def show_concept_box(task):
+        # The concept box only matters for "Explain a Concept"
+        return gr.update(visible=(task == TASK_EXPLAIN))
+
+    with gr.Blocks(title="SmolLM AI Study Assistant") as demo:
+        gr.Markdown("# SmolLM AI Study Assistant\n"
+                    "Paste your lecture notes, choose a study task, and click **Generate Response**. "
+                    "The answers come from the SmolLM2-1.7B-Instruct model. "
+                    "Small models can make mistakes, so always check the answers against your notes.")
+
+        notes_box = gr.Textbox(label="Enter Lecture Notes", lines=12,
+                               placeholder="Paste your lecture notes here...")
+        task_box = gr.Dropdown(choices=TASKS, value=TASK_SUMMARY, label="Select Study Task")
+        concept_box = gr.Textbox(label="Concept to explain", visible=False,
+                                 placeholder="For example: overfitting")
+        generate_button = gr.Button("Generate Response", variant="primary")
+        output_box = gr.Textbox(label="Generated Result", lines=18)
+        status_box = gr.Textbox(label="Status", interactive=False)
+
+        task_box.change(show_concept_box, inputs=task_box, outputs=concept_box)
+        generate_button.click(run_task, inputs=[task_box, notes_box, concept_box],
+                              outputs=[output_box, status_box])
+    return demo
+
+
+if __name__ == "__main__":
+    build_interface().launch()
+
+import SmolLM_model as qm
+
+qm.load_model()   # downloads and loads the tokenizer and the model
+
+sample_input = "Give me two short tips for studying the night before an exam."
+print("INPUT:", sample_input)
+print()
+print("RESPONSE:")
+print(qm.generate_response(sample_input, max_new_tokens=150))
+
+for task, template in qm.PROMPT_TEMPLATES.items():
+    print("=" * 70)
+    print(task.upper())
+    print("=" * 70)
+    print(template)
+    print()
+
+# Three sets of lecture notes used to test all three Generative AI models.
+NOTES = {
+    "Notes 1 - Machine Learning Basics": (
+        "Machine learning is a branch of artificial intelligence in which computers learn patterns from data "
+        "instead of following rules written by a programmer. There are two main types. In supervised learning, "
+        "the training data includes the correct answers, called labels. The model learns to predict the label "
+        "for new data. Examples are predicting house prices and detecting spam email. In unsupervised learning, "
+        "the data has no labels. The model looks for structure by itself, for example by grouping similar "
+        "customers together. This is called clustering. To check a model fairly, the data is split into a "
+        "training set and a test set. The model learns from the training set, and its performance is measured "
+        "on the test set, which it has never seen. If a model performs very well on training data but poorly "
+        "on test data, it is overfitting. This means it memorized the training examples instead of learning "
+        "general patterns. Overfitting is more likely when the dataset is small or the model is too complex. "
+        "A common way to reduce it is to collect more data or to use a simpler model."
+    ),
+    "Notes 2 - Photosynthesis": (
+        "Photosynthesis is the process that plants, algae, and some bacteria use to turn light energy into "
+        "chemical energy stored in sugar. In plants it takes place in chloroplasts, which contain a green "
+        "pigment called chlorophyll. Chlorophyll absorbs mostly red and blue light and reflects green light, "
+        "which is why leaves look green. The overall process uses carbon dioxide and water and produces "
+        "glucose and oxygen. Photosynthesis has two stages. In the light-dependent reactions, which occur in "
+        "the thylakoid membranes, light energy splits water molecules, releases oxygen, and produces the "
+        "energy carriers ATP and NADPH. In the Calvin cycle, which occurs in the stroma, the plant uses ATP "
+        "and NADPH to turn carbon dioxide into glucose. Carbon dioxide enters leaves through tiny pores called "
+        "stomata. The rate of photosynthesis depends on light intensity, carbon dioxide concentration, and "
+        "temperature."
+    ),
+    "Notes 3 - Sleep and Stress in College Students": (
+        "Sleep is important for memory, mood, and learning. Most adults need about seven to nine hours of sleep "
+        "each night. During sleep, the brain moves new information from short-term memory into long-term "
+        "memory, a process called memory consolidation. College students often sleep less than they need "
+        "because of late-night studying, deadlines, and social activities. Sleep deprivation makes it harder "
+        "to focus, slows reaction time, and can lower mood. Stress is the body's response to demands or "
+        "pressure. When a person is stressed, the body releases hormones such as cortisol and adrenaline. A "
+        "little stress can help a student stay alert before an exam, but long-lasting stress can cause "
+        "headaches, trouble sleeping, and anxiety. Stress and poor sleep affect each other: stress makes it "
+        "harder to fall asleep, and too little sleep makes a person more sensitive to stress. Helpful habits "
+        "include keeping a regular sleep schedule, limiting caffeine in the afternoon, exercising, taking "
+        "short breaks while studying, and talking to a counselor when stress feels too heavy."
+    ),
+}
+
+# The concept chosen for the "Explain a Concept" task in each set of notes
+CONCEPTS = {
+    "Notes 1 - Machine Learning Basics": "overfitting",
+    "Notes 2 - Photosynthesis": "Calvin cycle",
+    "Notes 3 - Sleep and Stress in College Students": "memory consolidation",
+}
+
+for name, text in NOTES.items():
+    print(name, "-", len(text.split()), "words")
+
+import time, json
+
+results = []
+for notes_name, notes in NOTES.items():
+    for task in qm.TASKS:
+        concept = CONCEPTS[notes_name] if task == qm.TASK_EXPLAIN else ""
+        start = time.time()
+        answer, status = qm.run_task(task, notes, concept)
+        seconds = round(time.time() - start, 1)
+        results.append({"notes": notes_name, "task": task, "concept": concept,
+                        "seconds": seconds, "status": status, "answer": answer})
+        print("=" * 70)
+        print(f"{notes_name}  |  {task}  |  {seconds} seconds")
+        if concept:
+            print("Concept:", concept)
+        print("=" * 70)
+        print(answer)
+        print()
+
+import pandas as pd
+timing = pd.DataFrame(results)[["notes", "task", "seconds"]]
+print(timing.to_string(index=False))
+print()
+print("Average seconds per response:", round(timing["seconds"].mean(), 1))
+
+with open("smollm_outputs.json", "w") as f:
+    json.dump(results, f, indent=2)
+
+with open("smollm_outputs.md", "w") as f:
+    f.write("# SmolLM2-1.7B-Instruct outputs\n\n")
+    for r in results:
+        f.write(f"## {r['notes']} | {r['task']} ({r['seconds']} seconds)\n\n")
+        if r["concept"]:
+            f.write(f"Concept: {r['concept']}\n\n")
+        f.write(r["answer"] + "\n\n")
+
+try:
+    from google.colab import files
+    files.download("smollm_outputs.json")
+    files.download("smollm_outputs.md")
+except ImportError:
+    print("Saved smollm_outputs.json and smollm_outputs.md in the current folder.")
+
+refine_notes_name = "Notes 2 - Photosynthesis"
+refine_notes = NOTES[refine_notes_name]
+refine_concept = CONCEPTS[refine_notes_name]
+
+refinement = []
+for task in qm.TASKS:
+    concept = refine_concept if task == qm.TASK_EXPLAIN else ""
+    first_prompt = qm.build_prompt(task, refine_notes, concept, qm.INITIAL_PROMPT_TEMPLATES)
+    final_prompt = qm.build_prompt(task, refine_notes, concept)
+    first_answer = qm.generate_response(first_prompt)
+    final_answer = qm.generate_response(final_prompt)
+    refinement.append({"task": task, "first_prompt": first_prompt, "first_answer": first_answer,
+                       "final_prompt": final_prompt, "final_answer": final_answer})
+    print("#" * 70)
+    print(task.upper())
+    print("#" * 70)
+    print("--- FIRST PROMPT ---")
+    print(first_prompt)
+    print("\n--- OUTPUT OF THE FIRST PROMPT ---")
+    print(first_answer)
+    print("\n--- FINAL PROMPT ---")
+    print(final_prompt)
+    print("\n--- OUTPUT OF THE FINAL PROMPT ---")
+    print(final_answer)
+    print()
+
+with open("smollm_prompt_refinement.json", "w") as f:
+    json.dump(refinement, f, indent=2)
+try:
+    files.download("smollm_prompt_refinement.json")
+except NameError:
+    pass
+
+demo = qm.build_interface()
+demo.launch(share=True, debug=True)
