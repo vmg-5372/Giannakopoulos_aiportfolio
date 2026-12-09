@@ -1,0 +1,183 @@
+PART A -
+
+Question 1: Generative AI vs. Traditional AI
+  The difference between traditional AI and generative AI is that traditional AI analyzes
+  information and uses it to predict, etc. with already available data, but generative AI creates new
+  content, such as pictures or code, from a given prompt. An example of traditional AI is the
+  recommendation of websites or searches based off of past interactions. An example of
+  generative AI is creating a graph based off of an article or code.
+Question 2: Large Language Models
+  A Large Language Model is a type of AI that uses text to create human-like responses for
+  whatever the prompt is. What is a Large Language Model (LLM)? Two LLM families are Claude
+  created by Anthropic, and GPT by OpenAI.
+Question 3: Training and Inference
+  Training is how the AI learns. It receives large amounts of data and learns what is what to
+  reduce errors. Inference is when the model uses the data learned in the training phase and
+  predicts new data or helps solve something it's never seen before. An example of training is
+  giving an AI model an experiment where 35% of the people have a disease, and the other 65%
+  don’t. It will learn what symptoms the disease has and how to identify if a person has it or not.
+  An example of inference is using the information it learned while studying the disease to then
+  diagnose others not in the test sample.
+Question 4: Tokens and Transformers
+  Tokens are what lets the AI model create language, like words and symbols etc. Transformers
+  use attention to process relationships between words because transformers don’t look at words
+  singularly, but how the words work together.
+Question 5: AI Applications
+  The difference between an LLM and an AI application is that an LLM is the engine, and an
+  application is the tool you use to make something with the AI. An example of an application is
+  Github which uses AI to assist within the engine.
+
+PART B -
+
+Writing
+  - “write a professional email to a customer whose online order has been delayed”
+  - I would link a tracking service to the email so the customer can locate their
+  package.
+  
+Dear [Customer's Name],
+  We hope this message finds you well.
+  We are writing to inform you that your recent online order, #[Order Number], has experienced
+  an unexpected delay. We sincerely apologize for any inconvenience this may cause.
+  Our team is working diligently to resolve the issue and ensure that your order reaches you as
+  soon as possible. We anticipate that your order will be delivered by [Updated Delivery Date].
+  We understand the importance of receiving your order on time and truly appreciate your
+  patience and understanding.
+  If you have any questions or concerns, please do not hesitate to contact our customer service
+  team. We are happy to assist you.
+  Thank you for choosing [Company Name]. We value your business and look forward to serving
+  you again.
+    Best regards,
+    [Your Name]
+    Customer Service Team
+    [Company Name]
+    [Contact Information]
+
+Summarization
+
+  - “Summarize the following paragraph into 3 bullet points […]”
+  - It gave a good summary for the first two bullet points, but the last one gave solutions
+  instead of summarizing.
+
+  Customer complaints: Incorrect sizing, poor zipper quality, and inaccurate product colors.
+  Positive feedback: Customers appreciate comfortable fabric and fast delivery.
+  Recommendations: Improve sizing accuracy, zipper durability, and product photographs
+  to increase customer satisfaction..
+
+Data Analysis
+
+  Change in Sales = Current Month − Previous Month
+  Product    Calculation    Change in Sales
+
+  Laptop      90 − 100           −10
+  Tablet      92 − 80            +12
+ Headphones   96 − 120           −24
+  Keyboard    66 − 60             +6
+
+1.
+Summary:
+
+ - Laptop: Decreased by 10 units.
+ - Tablet: Increased by 12 units.
+ - Headphones: Decreased by 24 units.
+ - Keyboard: Increased by 6 units.
+
+2.
+
+ Product   Percentage   Change
+ Laptop      −10%     (Decrease)
+ Tablet      +15%     (Increase)
+Headphones   -20%     (Decrease)
+Keyboard     +10%     (Increase)
+
+3.
+  Headphones had the largest percentage decline at 20%.
+
+4.
+  One possible limitation is that the analysis only compares two months of sales data and does
+  not consider factors such as seasonal demand or promotions that could affect sales.
+
+Brainstorming
+
+  - “generate five low-cost ideas for reducing customer complaints about clothing sizes”
+  - I think option 3 is the best because getting exact measurements will greatly reduce the return rate.
+
+1. Improve size charts: Helps customers select the correct size, reducing returns and
+complaints.
+
+2. Add customer reviews: Allows shoppers to learn from other customers' experiences and
+make better purchasing decisions.
+
+3. Provide measuring guides: Helps customers take accurate measurements and avoid ordering
+incorrect sizes.
+
+4. Improve product descriptions: Gives customers a clearer understanding of how clothing fits,
+reducing confusion.
+
+5. Collect customer feedback: Helps the company identify common sizing problems and improve
+its products.
+
+  - Reasoning and Information Retrieval
+  - Higher prices, increased competition
+  - Higher prices: Compare sales before and after price increases to see whether sales declined.
+  - Increased competition: Compare competitor prices and promotions to determine whether customers are choosing other retailers.
+  - One reliable source: The retailer’s official sales records, which can verify whether sales declined after a price increase.
+
+PART C -
+
+Select one response generated during Part B and critically evaluate it.
+
+Question 1: Accuracy — 2 Points
+  Summarizing - No, it was not correct because the AI model started to give examples on how to fix the problem instead of summarizing the information.
+
+Question 2: Context and Relevance — 2 Points
+  It followed the task for the first two bullet points, then went off and created its own answer for the last section.
+
+Question 3: Limitations — 2 Points
+  One weakness is that generative AI is used to develop new information, which is what the AI did
+  to my question of summarization. The AI should be able to distinguish when new information is needed.
+
+Question 4: Hallucinations and Verification — 2 Points
+  There weren't any hallucinations because it used the information from the paragraph to formulate a response.
+
+Question 5: Human Judgment — 2 Points
+  I would make sure it was all summarized without imposing new solutions for the problem.
+
+PART D -
+
+Question 1:
+
+  ChatGPT, OpenAI, GPT-6
+  Its purpose is to generate and comprehend text and graphs like humans.
+
+Question 2:
+
+  The application could use a language model, instructions, context, and tools by using that data and information to form the response.
+
+    Training
+      AI Models learn patterns and recognition from a bunch of data given to it.
+
+  Post-training
+      The model gets human training and is told what is right and wrong to make sure it is more accurate.
+
+  Inference
+      The model is asked a question, and it then forms a response based on the tokens.
+
+  Context
+      The question asked, other messages sent, etc. are used to provide context for the response.
+
+  External tools or data, where applicable
+      ChatGPT can use other tools like information it was told before, websites,
+      searchers, etc. to add more to its response.
+
+All of these components contribute to the final response by increasing the accuracy, and
+developing detailed responses. The capabilities of the model are understanding, generating
+text, answering questions, etc. The capabilities provided by the application are the interface
+itself, external tools, and showing the results of the AI.
+
+Question 3: Draw a System Diagram — 4 Points
+Question 4: Model vs. Application — 3 Points
+  A foundational model is an AI trained on a large amount of data, an LLM is an AI model meant
+  to give human-like responses, and an AI application is a program that a model runs on, and
+  gives you a way to communicate with it.
+  ChatGPT the LLM gives the response and takes in the information, and the AI application gives
+  the program itself to write on and see the response from the AI, and has tools.
